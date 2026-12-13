@@ -1,0 +1,6 @@
+{
+  "name": "ARQON CHAT API",
+  "description": "Production-ready REST API backend for ARQON Chat powered by Express, TypeScript, and Google Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
