@@ -6,7 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
 
-COPY tsconfig.json server.ts ./
+COPY tsconfig.json server.ts arqon-core.ts ./
 RUN npm run build
 
 FROM node:22-slim AS runner

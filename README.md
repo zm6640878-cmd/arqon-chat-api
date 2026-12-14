@@ -13,9 +13,12 @@ Production-ready REST API backend built with **Node.js**, **TypeScript**, **Expr
 
 ```text
 .
-├── server.ts        # Express REST API server, middleware, validation, and Gemini Flash integration
-├── test.ts          # Local automated test script for all endpoints, auth, and validation
-├── package.json     # Dependencies and npm scripts (dev, build, start, lint, test)
+├── arqon-core.ts    # Runtime-neutral ARQON core (auth, validation, rate limit, security headers, Gemini SDK)
+├── server.ts        # Node.js + Express.js REST API server (local dev & Google Cloud Run)
+├── worker.ts        # Cloudflare Workers Fetch entrypoint sharing arqon-core
+├── wrangler.jsonc   # Cloudflare Workers configuration (main: worker.ts, no static assets)
+├── test.ts          # Local automated test script for Express & Worker handlers
+├── package.json     # Dependencies and npm scripts (dev, build, start, cf:dev, cf:build, cf:deploy, lint, test)
 ├── .env.example     # Environment variable template (no real secrets)
 ├── Dockerfile       # Multi-stage production container for Google Cloud Run
 ├── .dockerignore    # Container build exclusions
@@ -97,7 +100,57 @@ npm test
 
 ---
 
-## 4. Deploy to Google Cloud Run
+## 4. Deploy to Cloudflare Workers
+
+The repository includes `worker.ts` (Web Fetch entrypoint sharing `arqon-core.ts`) and `wrangler.jsonc` configured specifically as an API Worker without static-asset bundling.
+
+### Step 1: Build & Validate the Worker Bundle
+
+```bash
+npm run cf:build
+```
+
+*(Runs `wrangler deploy --dry-run --outdir dist-worker`.)*
+
+### Step 2: Configure Required Cloudflare Secrets
+
+Never put secrets inside `wrangler.jsonc`. Set them server-side with Wrangler:
+
+```bash
+npx wrangler secret put GEMINI_API_KEY
+npx wrangler secret put ARQON_API_KEY
+```
+
+*(Optionally set `ARQON_AUTH_REQUIRED` to `"true"` in `wrangler.jsonc` `vars` or via `wrangler secret put` to fail closed if `ARQON_API_KEY` is removed.)*
+
+### Step 3: Test Locally in the Cloudflare Workers Runtime
+
+Create a gitignored `.dev.vars` file for local `wrangler dev` testing:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key
+ARQON_API_KEY=your_local_arqon_api_key
+```
+
+Start the local Worker:
+
+```bash
+npm run cf:dev
+```
+
+Wrangler serves the Worker locally at `http://127.0.0.1:8787`.
+
+### Step 4: Deploy to Cloudflare Workers
+
+```bash
+npm run cf:deploy
+```
+
+*(Or `npx wrangler deploy`. In Cloudflare Workers Builds Git integration, set **Build command** to `npm run cf:build` or leave empty, and **Deploy command** to `npx wrangler deploy`—do not configure a Vite build or static assets directory.)*
+
+---
+
+## 5. Deploy to Google Cloud Run
 
 The repository includes a production multi-stage `Dockerfile` and respects the `PORT` environment variable and `SIGTERM` graceful shutdown.
 
@@ -123,7 +176,7 @@ gcloud run deploy arqon-chat-api \
 
 ---
 
-## 5. API Endpoints & JSON Testing Examples
+## 6. API Endpoints & JSON Testing Examples
 
 Run `npm run dev` in one terminal, then test against your local server (no public deployment required for local testing):
 

@@ -3,9 +3,16 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import type { AddressInfo } from "node:net";
 
+import type {
+  ExecutionContext,
+  IncomingRequestCfProperties,
+  Request as CfRequest,
+} from "@cloudflare/workers-types";
+
 process.env.ARQON_DISABLE_LISTEN = "true";
 
 const { app } = await import("./server.ts");
+const { default: worker } = await import("./worker.ts");
 
 interface TestResult {
   name: string;
@@ -202,6 +209,120 @@ async function main(): Promise<void> {
       assert.equal(body.provider, "ARQON");
       assert.equal(typeof body.reply, "string");
       assert.ok(body.reply.trim().length > 0, "Expected non-empty Gemini reply");
+    });
+    const workerCtx = {
+      waitUntil: () => undefined,
+      passThroughOnException: () => undefined,
+    } as unknown as ExecutionContext;
+
+    const workerEnv = {
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      ARQON_API_KEY: testApiKey,
+      ARQON_AUTH_REQUIRED: "true",
+      NODE_ENV: "production",
+      REQUEST_SIZE_LIMIT: "32kb",
+      MAX_MESSAGE_LENGTH: "16000",
+    };
+
+    const callWorker = (path: string, init?: RequestInit) =>
+      worker.fetch!(
+        new Request(`https://worker.example${path}`, init) as unknown as CfRequest<
+          unknown,
+          IncomingRequestCfProperties<unknown>
+        >,
+        workerEnv,
+        workerCtx
+      );
+
+    await runTest("Worker GET / returns API identity and security headers", async () => {
+      const res = await callWorker("/");
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(res.headers.get("strict-transport-security"), "max-age=31536000; includeSubDomains");
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.name, "ARQON CHAT API");
+      assert.equal(body.version, "1.0.0");
+      assert.equal(body.status, "online");
+    });
+
+    await runTest("Worker GET /api/v1/health reports status without leaking secrets", async () => {
+      const res = await callWorker("/api/v1/health");
+      assert.equal(res.status, 200);
+      const rawText = await res.text();
+      assert.ok(!rawText.includes(testApiKey));
+      const body = JSON.parse(rawText) as {
+        service: string;
+        uptimeSeconds: number;
+        checks: { authEnabled: boolean };
+      };
+      assert.equal(body.service, "ARQON CHAT API");
+      assert.ok(body.uptimeSeconds >= 0 && body.uptimeSeconds < 60);
+      assert.equal(body.checks.authEnabled, true);
+    });
+
+    await runTest("Worker POST /api/v1/chat enforces auth, validation, and size limits", async () => {
+      const unauth = await callWorker("/api/v1/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "Hello ARQON" }),
+      });
+      assert.equal(unauth.status, 401);
+
+      const badAuth = await callWorker("/api/v1/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer wrong",
+        },
+        body: JSON.stringify({ message: "Hello ARQON" }),
+      });
+      assert.equal(badAuth.status, 403);
+
+      const emptyMsg = await callWorker("/api/v1/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": testApiKey,
+        },
+        body: JSON.stringify({ message: "   " }),
+      });
+      assert.equal(emptyMsg.status, 400);
+
+      const oversized = await callWorker("/api/v1/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": testApiKey,
+        },
+        body: JSON.stringify({ message: "a".repeat(40000) }),
+      });
+      assert.equal(oversized.status, 413);
+    });
+
+    await runTest("Worker POST /api/v1/chat returns Gemini reply when GEMINI_API_KEY is set", async () => {
+      const res = await callWorker("/api/v1/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${testApiKey}`,
+        },
+        body: JSON.stringify({ message: "Hello ARQON" }),
+      });
+
+      if (!process.env.GEMINI_API_KEY?.trim()) {
+        assert.equal(res.status, 503);
+        return;
+      }
+
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        success: boolean;
+        provider: string;
+        reply: string;
+      };
+      assert.equal(body.success, true);
+      assert.equal(body.provider, "ARQON");
+      assert.ok(body.reply.trim().length > 0);
     });
   } finally {
     if (originalArqonKey === undefined) {

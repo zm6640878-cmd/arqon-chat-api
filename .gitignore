@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+.wrangler/
+dist-worker/
+.dev.vars*
+!.dev.vars.example

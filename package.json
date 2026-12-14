@@ -9,7 +9,10 @@
     "build": "esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
     "start": "node server.ts",
     "start:prod": "node dist/server.js",
-    "clean": "rm -rf dist server.js",
+    "cf:dev": "wrangler dev",
+    "cf:build": "wrangler deploy --dry-run --outdir dist-worker",
+    "cf:deploy": "wrangler deploy",
+    "clean": "rm -rf dist dist-worker server.js",
     "lint": "tsc --noEmit",
     "test": "tsx test.ts"
   },
@@ -26,6 +29,8 @@
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261211.1",
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -34,6 +39,6 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "wrangler": "^4.173.1"
   }
 }
